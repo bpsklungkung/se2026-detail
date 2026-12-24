@@ -1491,6 +1491,10 @@
     height:230px;
   }
   .chart-box-wrap{ position:relative; }
+  .pdrb-chart-empty{
+    position:absolute; inset:44px 12px 12px; display:flex; align-items:center; justify-content:center;
+    color:var(--brown-soft); font-size:12px; text-align:center; pointer-events:none;
+  }
   .dl-btn{
     position:absolute;
     top:8px; right:8px;
@@ -3845,6 +3849,7 @@ let hbChartInstance = null;
 let hkChartInstance = null;
 let pdrbExpAnalysisChart = null;
 let pdrbExpMetric = 'contribution';
+let pdrbIndustrySelectedComponents = new Set();
 let hbChartType = 'bar'; // bar | donut | treemap
 let hkGrowthMode = 'qtq'; // qtq | yoy | kumulatif — hanya relevan untuk periode Triwulanan
 let currentSeriesKey = null;
@@ -8013,13 +8018,25 @@ function openPdrbComponentAnalysis(periode,kategori,kelompok,kind){
     .map(row=>`<option value="${row.key}">${escapeHtml(row.label)}</option>`).join('');
   const selectedPeriod = (selectableRows.length ? selectableRows : analysis.rows).slice(-1)[0];
   const metricOptions = pdrbComponentMetrics().map(x=>`<option value="${x.value}" ${x.value===pdrbExpMetric?'selected':''}>${x.label}</option>`).join('');
+  const industryComponentPicker = industry ? `
+    <div class="ms-dropdown" id="pdrbIndustryPicker">
+      <button type="button" class="ms-dropdown-btn" id="pdrbIndustryPickerBtn"></button>
+      <div class="ms-dropdown-panel" id="pdrbIndustryPickerPanel" style="max-height:340px;overflow:auto;min-width:260px;">
+        <div style="display:flex;gap:6px;margin-bottom:6px;">
+          <button type="button" class="dl-btn" id="pdrbIndustrySelectAll" style="position:static;">${lqL('Pilih semua','Select all')}</button>
+          <button type="button" class="dl-btn" id="pdrbIndustryClear" style="position:static;">${lqL('Hapus pilihan','Clear')}</button>
+        </div>
+        ${analysis.pairs.map(pair=>`<label class="ms-dropdown-item"><input type="checkbox" data-component="${escapeHtml(pair.component)}" ${pdrbIndustrySelectedComponents.has(pair.component)?'checked':''}> ${escapeHtml(pair.label)}</label>`).join('')}
+      </div>
+    </div>` : '';
   const periodNote = analysis.quarterly
     ? `${industry?lqL('Data lapangan usaha lengkap hanya tersedia','Complete industry data are only available'):lqL('Data komponen pengeluaran lengkap hanya tersedia','Complete expenditure component data are only available')} ${escapeHtml(analysis.componentStartLabel)}–${escapeHtml(analysis.latest.label)} (${analysis.componentPeriodCount} ${lqL('triwulan','quarters')}). ${lqL('PDRB total memiliki','Total GRDP has')} ${analysis.rows.length} ${lqL('triwulan. Karena itu kontribusi yang tersedia hanya q-to-q, belum disesuaikan musiman; kontribusi y-on-y/c-to-c belum bisa dihitung tanpa data komponen historis.','quarters. Thus only q-to-q contributions are available, not seasonally adjusted; y-o-y/c-to-c contributions need historical component data.')}`
     : `${lqL('Seri tahunan mencakup','Annual series cover')} ${escapeHtml(analysis.rows[0].label)}–${escapeHtml(analysis.latest.label)}. ${lqL('Indeks volume memakai tahun awal seri sebagai basis; untuk data saat ini basisnya 2010=100.','Volume indices use the first year as the base; the current series uses 2010=100.')}`;
   const componentNote = industry
     ? lqL('Indeks volume dan deflator dihitung per lapangan usaha jika nilai ADHB/ADHK positif.','Volume and deflator indices are calculated per industry when current/constant-price values are positive.')
     : lqL('Persentase pertumbuhan Perubahan Inventori/Net Ekspor dapat menyesatkan saat nilai dasarnya kecil atau negatif; kontribusi dalam poin persentase tetap ditampilkan. Indeks volume dan deflator hanya digunakan untuk komponen konsumsi/PMTB; Inventori dan Net Ekspor tidak diindeks karena basisnya dapat mendekati nol atau negatif.','Growth rates for Inventory Change/Net Exports can mislead when their bases are small or negative; percentage-point contributions are still shown. Volume and deflator indices are used only for consumption/GFCF; Inventories and Net Exports are not indexed because their bases may be near zero or negative.');
-  const methodNote = `${periodNote}<br>${lqL('Kontribusi dihitung sebagai perubahan ADHK komponen ÷ PDRB ADHK periode sebelumnya × 100, dalam poin persentase. Deflator = ADHB ÷ ADHK × 100.','Contribution is the component change in constant prices ÷ previous-period constant-price GRDP × 100, in percentage points. Deflator = current ÷ constant prices × 100.')} ${componentNote} ${lqL('Pemilihan tahun/periode memperbarui ringkasan dan tabel; grafik tetap menampilkan seluruh rentang data.','Selecting a year/period updates the summary and table; the chart continues to show the full data range.')}`;
+  const chartRangeNote = lqL('Grafik menampilkan rentang yang memiliki data lengkap untuk seluruh komponen; tabel tetap mengikuti periode terpilih.','The chart shows the range with complete data for all components; the table follows the selected period.');
+  const methodNote = `${periodNote}<br>${lqL('Kontribusi dihitung sebagai perubahan ADHK komponen ÷ PDRB ADHK periode sebelumnya × 100, dalam poin persentase. Deflator = ADHB ÷ ADHK × 100.','Contribution is the component change in constant prices ÷ previous-period constant-price GRDP × 100, in percentage points. Deflator = current ÷ constant prices × 100.')} ${componentNote} ${chartRangeNote}`;
 
   drawer.innerHTML = `
     <div class="drawer-top">
@@ -8029,12 +8046,13 @@ function openPdrbComponentAnalysis(periode,kategori,kelompok,kind){
     <div class="filter-row">
       <div class="ctrl-item"><label for="pdrbExpPeriodSel">${lqL(analysis.quarterly?'Triwulan':'Tahun',analysis.quarterly?'Quarter':'Year')}</label><select id="pdrbExpPeriodSel">${periodOptions}</select></div>
       <div class="ctrl-item"><label for="pdrbExpMetricSel">${lqL('Indikator analisis','Analysis metric')}</label><select id="pdrbExpMetricSel">${metricOptions}</select></div>
+      ${industry?`<div class="ctrl-item"><label>${lqL('Lapangan usaha','Industries')}</label>${industryComponentPicker}</div>`:''}
     </div>
     <div class="drawer-desc"><div class="drawer-desc-label">${trx('definisi')}</div><p>${methodNote}</p></div>
     <div class="drawer-stats" id="pdrbExpStats"></div>
     <div class="chart-box-wrap">
       <button class="dl-btn" id="dlPdrbExpChart" title="${trx('downloadJpgTitle')}">${trx('downloadJpg')}</button>
-      <div class="chart-box" style="height:390px;"><canvas id="pdrbExpChartCanvas"></canvas></div>
+      <div class="chart-box" style="height:390px;"><canvas id="pdrbExpChartCanvas"></canvas><div class="pdrb-chart-empty" id="pdrbExpChartEmpty" style="display:none;">${lqL('Pilih minimal satu lapangan usaha untuk menampilkan grafik indikator ini.','Select at least one industry to plot this metric.')}</div></div>
     </div>
     <div class="table-head-row">
       <span class="table-head-label" id="pdrbExpTableLabel">${industry?lqL('Rincian lapangan usaha','Industry details'):lqL('Rincian komponen','Component details')} · ${escapeHtml(selectedPeriod.label)}</span>
@@ -8050,6 +8068,41 @@ function openPdrbComponentAnalysis(periode,kategori,kelompok,kind){
     pdrbExpMetric = e.target.value;
     refreshPdrbComponentAnalysis(analysis);
   };
+  if(industry){
+    const picker=document.getElementById('pdrbIndustryPicker');
+    const pickerBtn=document.getElementById('pdrbIndustryPickerBtn');
+    const pickerPanel=document.getElementById('pdrbIndustryPickerPanel');
+    const updatePickerLabel=()=>{
+      const count=pdrbIndustrySelectedComponents.size;
+      pickerBtn.textContent=`${lqL('Pilih lapangan usaha','Select industries')} (${count}) ▾`;
+    };
+    pickerBtn.onclick=e=>{ e.stopPropagation(); pickerPanel.classList.toggle('open'); };
+    pickerPanel.querySelectorAll('input[type=checkbox][data-component]').forEach(input=>{
+      input.onchange=()=>{
+        if(input.checked) pdrbIndustrySelectedComponents.add(input.dataset.component);
+        else pdrbIndustrySelectedComponents.delete(input.dataset.component);
+        updatePickerLabel();
+        refreshPdrbComponentAnalysis(analysis);
+      };
+    });
+    document.getElementById('pdrbIndustrySelectAll').onclick=()=>{
+      analysis.pairs.forEach(pair=>pdrbIndustrySelectedComponents.add(pair.component));
+      pickerPanel.querySelectorAll('input[type=checkbox][data-component]').forEach(input=>input.checked=true);
+      updatePickerLabel();
+      refreshPdrbComponentAnalysis(analysis);
+    };
+    document.getElementById('pdrbIndustryClear').onclick=()=>{
+      pdrbIndustrySelectedComponents.clear();
+      pickerPanel.querySelectorAll('input[type=checkbox][data-component]').forEach(input=>input.checked=false);
+      updatePickerLabel();
+      refreshPdrbComponentAnalysis(analysis);
+    };
+    document.addEventListener('click',function closePdrbIndustryPicker(e){
+      if(!document.getElementById('pdrbIndustryPicker')){ document.removeEventListener('click',closePdrbIndustryPicker); return; }
+      if(!picker.contains(e.target)) pickerPanel.classList.remove('open');
+    });
+    updatePickerLabel();
+  }
   refreshPdrbComponentAnalysis(analysis);
 }
 
@@ -8090,20 +8143,27 @@ function refreshPdrbComponentAnalysis(analysis){
   const field = fields[pdrbExpMetric] || 'contribution';
   const suffix = pdrbExpMetric==='contribution' ? ' pp' :
     (pdrbExpMetric==='nominalShare' || pdrbExpMetric==='deflatorChange') ? '%' : '';
-  const datasets = analysis.pairs.map((pair,i)=>({
+  const chartRows = analysis.rows.filter(row=>
+    row.components.every(component=>component.nominal!=null && component.real!=null)
+  );
+  const visiblePairs = analysis.kind==='industry'
+    ? analysis.pairs.filter(pair=>pdrbIndustrySelectedComponents.has(pair.component))
+    : analysis.pairs;
+  const datasets = visiblePairs.map(pair=>{
+    const i=analysis.pairs.indexOf(pair);
+    return {
     label:pair.label,
-    data:analysis.rows.map(row=>{
+    data:chartRows.map(row=>{
       const component = row.components.find(c=>c.key===pair.component);
       return component ? component[field] : null;
     }),
     borderColor:COMPARE_COLORS[i%COMPARE_COLORS.length],
     backgroundColor:COMPARE_COLORS[i%COMPARE_COLORS.length]+'22',
     borderWidth:2,
-    pointRadius:analysis.rows.map(row=>row.key===selectedRow.key?5:2),
-    pointHoverRadius:analysis.rows.map(row=>row.key===selectedRow.key?7:5),
-    tension:.2, spanGaps:false,
+    pointRadius:0, pointHoverRadius:0, pointHitRadius:8,
+    tension:.35, cubicInterpolationMode:'monotone', spanGaps:false,
     fill:false
-  }));
+  }});
   const totalField = {
     contribution:'totalGrowth', volumeIndex:'totalVolumeIndex',
     deflator:'totalDeflator', deflatorChange:'totalDeflatorChange'
@@ -8111,18 +8171,19 @@ function refreshPdrbComponentAnalysis(analysis){
   if(totalField){
     datasets.push({
       label:lqL('PDRB Total','Total GRDP'),
-      data:analysis.rows.map(row=>row[totalField]),
+      data:chartRows.map(row=>row[totalField]),
       borderColor:THEME.main, backgroundColor:'transparent',
       borderWidth:2.5, borderDash:[6,4],
-      pointRadius:analysis.rows.map(row=>row.key===selectedRow.key?5:2),
-      pointHoverRadius:analysis.rows.map(row=>row.key===selectedRow.key?7:5),
-      tension:.2, spanGaps:false, fill:false
+      pointRadius:0, pointHoverRadius:0, pointHitRadius:8,
+      tension:.35, cubicInterpolationMode:'monotone', spanGaps:false, fill:false
     });
   }
+  const chartEmpty=document.getElementById('pdrbExpChartEmpty');
+  if(chartEmpty) chartEmpty.style.display=analysis.kind==='industry' && !totalField && !visiblePairs.length ? 'flex' : 'none';
   if(pdrbExpAnalysisChart) pdrbExpAnalysisChart.destroy();
   pdrbExpAnalysisChart = new Chart(document.getElementById('pdrbExpChartCanvas'),{
     type:'line',
-    data:{labels:analysis.rows.map(row=>row.label),datasets},
+    data:{labels:chartRows.map(row=>row.label),datasets},
     options:{
       responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
       plugins:{
