@@ -4872,7 +4872,7 @@ function renderHighlights(){
   if(h.up.length + h.down.length < 2){ box.innerHTML = ''; return; }
   const col = (title, cls, arrow, list)=> !list.length ? '' : `<div class="hl-col"><div class="hl-title">${title}</div>${
     list.map((r,i)=>`<button type="button" class="hl-item" data-i="${cls}${i}" title="${escapeHtml(r.sub)}: ${fmtNum(r.prev.data)} → ${fmtNum(r.last.data)}">
-       <span class="hl-name">${escapeHtml(r.sub)}</span><span class="badge ${cls}">${arrow} ${r.pct>0?'+':''}${r.pct.toFixedID(1)}%</span></button>`).join('')}</div>`;
+       <span class="hl-name">${escapeHtml(r.sub)}</span><span class="badge ${cls}">${arrow} ${klkTanda(r.sub,SATUAN[r.sub],r.last.data,r.prev.data)}</span></button>`).join('')}</div>`;
   box.innerHTML = col(`▲ Naik terbesar · ${h.label}`, 'up', '▲', h.up) + col(`▼ Turun terbesar · ${h.label}`, 'down', '▼', h.down);
   box.querySelectorAll('.hl-item').forEach(b=>{
     const cls = b.dataset.i.startsWith('up') ? 'up' : 'down', idx = parseInt(b.dataset.i.replace(/\D/g,''));
@@ -5347,11 +5347,8 @@ function presentRenderSlide(){
   const trendEl = document.getElementById('presentTrend');
   const percentageUnit = /%|persen|persentase/i.test(slide.unit);
   if(slide.previousValue!=null && (percentageUnit || slide.previousValue!==0)){
-    const change = percentageUnit
-      ? slide.latestValue-slide.previousValue
-      : (slide.latestValue-slide.previousValue)/Math.abs(slide.previousValue)*100;
-    const changeUnit = percentageUnit ? ' poin persentase' : '%';
-    trendEl.innerHTML = `<span class="${change>0?'trend-up':change<0?'trend-down':''}">${change>0?'▲':change<0?'▼':'■'} ${change>0?'+':''}${change.toFixedID(1)}${changeUnit}</span> dari periode sebelumnya`;
+    const change = slide.latestValue-slide.previousValue;
+    trendEl.innerHTML = `<span class="${change>0?'trend-up':change<0?'trend-down':''}">${change>0?'▲':change<0?'▼':'■'} ${klkTanda(slide.title,String(slide.unit).trim(),slide.latestValue,slide.previousValue)}</span> dari periode sebelumnya`;
   } else trendEl.textContent = '';
 
   const dots = document.getElementById('presentDots');
@@ -5534,7 +5531,7 @@ function econReportStatus(item){
   if(!data || data.delta===null) return {status:'watch',label:lqL('Pantau','Monitor'),reason:lqL('Belum ada data pembanding periode sebelumnya.','No previous-period data is available for comparison.')};
   const delta = data.delta, unit = SATUAN[item.sub] || '';
   const isPercent = /persen|persentase|%/i.test(unit);
-  const changeText = fmtNum(Math.abs(delta))+(isPercent?lqL(' poin persentase',' percentage points'):(unit?' '+unit:''));
+  const changeText = klkBesar(item.sub,unit,Number(data.latest.data),Number(data.previous.data));
   const periodText = periodLabel(data.previous)+' → '+periodLabel(data.latest);
   if(!direction) return {status:'watch',label:lqL('Belum dinilai','Unrated'),reason:`${lqL('Perubahan','Change')} ${delta>0?'+':''}${fmtNum(delta)}${isPercent?lqL(' poin persentase',' percentage points'):(unit?' '+unit:'')} (${periodText}); ${lqL('tentukan arah yang dianggap membaik.','choose which direction is favorable.')}`};
   if(direction==='watch') return {status:'watch',label:lqL('Pantau','Monitor'),reason:`${lqL('Perubahan','Change')} ${delta>0?'+':''}${fmtNum(delta)}${isPercent?lqL(' poin persentase',' percentage points'):(unit?' '+unit:'')} (${periodText}); ${lqL('indikator ditandai untuk dipantau.','marked for monitoring.')}`};
@@ -6779,12 +6776,12 @@ function buildKelompokInsightHtml(kelompok, subObj, normalSubs, kelColor, span){
     const entries = subObj[sub];
     if(!entries || !entries.length) return null;
     const latest = entries[entries.length-1];
-    let pct = null;
+    let pct = null, teks = '';
     if(entries.length>=2){
       const prev = entries[entries.length-2].data;
-      if(prev){ pct = (latest.data/prev - 1)*100; }
+      if(prev){ pct = (latest.data/prev - 1)*100; teks = klkTanda(sub,SATUAN[sub],latest.data,prev); }
     }
-    return { sub, value:latest.data, satuan:SATUAN[sub]||'', pct };
+    return { sub, value:latest.data, satuan:SATUAN[sub]||'', pct, teks };
   }).filter(Boolean);
   if(!items.length) return '';
 
@@ -6794,10 +6791,10 @@ function buildKelompokInsightHtml(kelompok, subObj, normalSubs, kelColor, span){
     const best = movers.slice().sort((a,b)=>b.pct-a.pct)[0];
     const worst = movers.slice().sort((a,b)=>a.pct-b.pct)[0];
     if(best && best.pct>0 && (!worst || worst.sub!==best.sub || worst.pct<=0)){
-      sentence2 += `<b>${escapeHtml(dSub(best.sub))}</b> ${trx('insUp')} (${best.pct>=0?'+':''}${best.pct.toFixed(2).replace('.',DEC())}%) ${trx('insVsPrev')}. `;
+      sentence2 += `<b>${escapeHtml(dSub(best.sub))}</b> ${trx('insUp')} (${best.teks}) ${trx('insVsPrev')}. `;
     }
     if(worst && worst.pct<0){
-      sentence2 += `<b>${escapeHtml(dSub(worst.sub))}</b> ${trx('insDown')} (${worst.pct.toFixed(2).replace('.',DEC())}%).`;
+      sentence2 += `<b>${escapeHtml(dSub(worst.sub))}</b> ${trx('insDown')} (${worst.teks}).`;
     }
   }
   if(!sentence2){
@@ -10993,6 +10990,7 @@ function computeSeriesAnalysis(keys){
       min:minObj.data, minLabel:periodLabel(minObj),
       unit: SATUAN[info.sub] || '',
       rawValues: filteredEntries.map(e=>e.data),
+      indikator:info.sub,
       periodEntries:filteredEntries,
       previousYearEntry
     });
@@ -12272,9 +12270,7 @@ function generateAdvancedAIInsight(dataList){
         const previous = entries[entries.length-2], latest = entries[entries.length-1];
         const delta = latest.data-previous.data;
         const pct = previous.data>0 ? (delta/previous.data*100) : null;
-        let recent = trx('aiRecentChange').replace('{prev}',escapeHtml(periodLabel(previous))).replace('{last}',escapeHtml(periodLabel(latest))).replace('{v}',(delta>0?'+':'')+fmtNum(delta)).replace('{unit}',escapeHtml(item.unit));
-        if(pct!==null) recent += ` (${pct>0?'+':''}${pct.toFixedID(1)}%)`;
-        else recent += trx('aiPctNone');
+        let recent = `Perubahan terbaru (${escapeHtml(periodLabel(previous))} → ${escapeHtml(periodLabel(latest))}): ${delta>0?'naik':delta<0?'turun':'tetap'} ${klkBesar(item.indikator,item.unit,latest.data,previous.data)}.`;
         parts.push(recent);
       }
       if(item.previousYearEntry){
@@ -12282,9 +12278,7 @@ function generateAdvancedAIInsight(dataList){
         const prior = item.previousYearEntry;
         const delta = latest.data-prior.data;
         const pct = prior.data>0 ? (delta/prior.data*100) : null;
-        let yoy = trx('aiYoy').replace('{prior}',escapeHtml(periodLabel(prior))).replace('{v}',(delta>0?'+':'')+fmtNum(delta)).replace('{unit}',escapeHtml(item.unit));
-        if(pct!==null) yoy += ` (${pct>0?'+':''}${pct.toFixedID(1)}%)`;
-        else yoy += trx('aiPctNoneYoy');
+        let yoy = `Dibanding ${escapeHtml(periodLabel(prior))}, ${delta>0?'naik':delta<0?'turun':'tetap'} ${klkBesar(item.indikator,item.unit,latest.data,prior.data)}.`;
         parts.push(yoy);
       }
       if(entries.length>=6){
@@ -12505,170 +12499,72 @@ function seriesMedian(values){
   return sorted.length%2 ? sorted[mid] : (sorted[mid-1]+sorted[mid])/2;
 }
 
+/* ===== Aturan penyajian perubahan: poin / nilai / persen ===== */
+function klkMode(name,sat){
+  const n=String(name||'');
+  if(/^indeks pembangunan manusia/i.test(n)) return 'both';
+  if(/persen|%/i.test(sat||'') || /indeks|rasio|laju pertumbuhan/i.test(n)) return 'poin';
+  if(/harga berlaku|adhb/i.test(n)) return 'abs';
+  if(/harga konstan|adhk/i.test(n)) return 'growth';
+  return 'both';
+}
+/* besar perubahan tanpa tanda */
+function klkBesar(name,sat,cur,prev){
+  const m=klkMode(name,sat), d=Math.abs(cur-prev), u=sat?' '+sat:'', g=prev>0?fmtNum(Math.abs(cur/prev-1)*100)+'%':null;
+  if(m==='poin') return fmtNum(d)+' poin';
+  if(m==='abs') return fmtNum(d)+u;
+  if(m==='growth') return g||'persentase tidak dapat dihitung';
+  return fmtNum(d)+u+(g?' ('+g+')':'');
+}
+const klkTanda=(name,sat,cur,prev)=>(cur>prev?'+':cur<prev?'-':'')+klkBesar(name,sat,cur,prev);
 function buildSeriesInsight(filtered, indikator){
-  if(!filtered || filtered.length === 0) return 'Tidak ada data pada rentang periode ini.';
-  const satuan = SATUAN[indikator] ? ' ' + escapeHtml(SATUAN[indikator]) : '';
-  const first = filtered[0];
-  const last = filtered[filtered.length-1];
-
-  let maxObj = filtered[0], minObj = filtered[0], sum = 0;
-  filtered.forEach(e=>{
-    if(e.data > maxObj.data) maxObj = e;
-    if(e.data < minObj.data) minObj = e;
-    sum += e.data;
-  });
-  const avg = sum / filtered.length;
-  const variance = filtered.reduce((s,e)=>s + Math.pow(e.data-avg,2), 0) / filtered.length;
-  const stdev = Math.sqrt(variance);
-  const cv = avg !== 0 ? Math.abs(stdev/avg*100) : 0;
-
-  let trendWord = 'relatif stabil dibandingkan', trendClass = 'trend-flat';
-  if(last.data > first.data){ trendWord = 'meningkat dibandingkan'; trendClass = 'trend-up'; }
-  else if(last.data < first.data){ trendWord = 'menurun dibandingkan'; trendClass = 'trend-down'; }
-
-  const paras = [];
-
-  let p1 = `Pada periode <b>${periodLabel(last)}</b>, indikator <b>${escapeHtml(indikator)}</b> tercatat <b>${fmtNum(last.data)}${satuan}</b>.`;
-  if(first !== last){
-    const diff = last.data - first.data;
-    // Basis awal harus positif — basis nol ATAU negatif (mis. indikator yang bisa
-    // kontraksi/minus) akan membalik tanda persentase bila tetap dipaksakan dibagi.
-    const pct = first.data > 0 ? (diff/first.data*100) : null;
-    const elapsedYears = first.triwulan && last.triwulan
-      ? ((last.tahun*4 + triwulanToNum(last.triwulan)) - (first.tahun*4 + triwulanToNum(first.triwulan))) / 4
-      : last.tahun - first.tahun;
-    // CAGR hanya bermakna untuk rentang minimal setahun penuh — untuk rentang
-    // triwulanan lebih pendek dari setahun, memangkatkan (1/elapsedYears) akan
-    // menyetahunkan pola musiman jangka pendek jadi angka yang membesar dan menyesatkan.
-    const cagr = first.data > 0 && last.data > 0 && elapsedYears >= 1
-      ? (Math.pow(last.data/first.data, 1/elapsedYears) - 1) * 100
-      : null;
-    p1 += ` Nilai ini <span class="${trendClass}">${trendWord}</span> periode <b>${periodLabel(first)}</b> (${fmtNum(first.data)}${satuan}), dengan perubahan kumulatif `;
-    p1 += pct === null ? `tidak dapat dihitung karena nilai awal nol/negatif` : `<b>${pct>0?'+':''}${pct.toFixedID(1)}%</b>`;
-    if(cagr !== null) p1 += ` dan laju rata-rata tahunan (CAGR) <b>${cagr>0?'+':''}${cagr.toFixedID(2)}%/tahun</b>`;
-    p1 += '.';
-  }
-  paras.push(p1);
-
-  paras.push(`Sepanjang rentang ini, nilai tertinggi tercatat pada <b>${periodLabel(maxObj)}</b> (${fmtNum(maxObj.data)}${satuan}) dan terendah pada <b>${periodLabel(minObj)}</b> (${fmtNum(minObj.data)}${satuan}), dengan rata-rata sekitar <b>${fmtNum(avg)}${satuan}</b>.`);
-
-  if(filtered.length >= 2){
-    const previous = filtered[filtered.length-2];
-    const change = last.data - previous.data;
-    const changePct = previous.data>0 ? (change/previous.data*100) : null;
-    const changeWord = change > 0 ? 'naik' : (change < 0 ? 'turun' : 'tetap');
-    const changeClass = change > 0 ? 'trend-up' : (change < 0 ? 'trend-down' : 'trend-flat');
-    const comparisonLabel = last.triwulan ? 'triwulan sebelumnya' : 'periode sebelumnya';
-    let latestText = `Perubahan terbaru (${periodLabel(previous)} ke ${periodLabel(last)}) <span class="${changeClass}">${changeWord} ${fmtNum(Math.abs(change))}${satuan}</span>`;
-    if(changePct !== null) latestText += ` (${changePct>0?'+':''}${changePct.toFixedID(1)}%)`;
-    latestText += ` dibanding ${comparisonLabel}.`;
-
-    if(last.triwulan){
-      const priorYearQuarter = filtered.find(entry=>entry.tahun===last.tahun-1 && triwulanToNum(entry.triwulan)===triwulanToNum(last.triwulan));
-      if(priorYearQuarter){
-        const yearChange = last.data - priorYearQuarter.data;
-        const yearChangePct = priorYearQuarter.data>0 ? (yearChange/priorYearQuarter.data*100) : null;
-        latestText += ` Dibanding <b>${periodLabel(priorYearQuarter)}</b>, nilainya ${yearChange>0?'naik':(yearChange<0?'turun':'tetap')} ${fmtNum(Math.abs(yearChange))}${satuan}`;
-        if(yearChangePct !== null) latestText += ` (${yearChangePct>0?'+':''}${yearChangePct.toFixedID(1)}%)`;
-        latestText += '.';
-      }
-    }
-    paras.push(latestText);
-  }
-
-  if(filtered.length >= 3){
-    let volWord = 'cenderung stabil dari tahun ke tahun';
-    if(cv >= 25) volWord = 'cukup fluktuatif dari tahun ke tahun';
-    else if(cv >= 10) volWord = 'sedikit berfluktuasi dari tahun ke tahun';
-    paras.push(`Secara sebaran, nilai indikator ini ${volWord} (koefisien variasi sekitar ${cv.toFixedID(1)}%, simpangan baku ±${fmtNum(stdev)}${satuan}).`);
-  }
-
-  if(filtered.length >= 3){
-    let upCount = 0, downCount = 0, flatCount = 0;
-    for(let i=1;i<filtered.length;i++){
-      const d = filtered[i].data - filtered[i-1].data;
-      if(d > 0) upCount++; else if(d < 0) downCount++; else flatCount++;
-    }
-    let streak = 1, streakDir = null;
-    for(let i=filtered.length-1;i>0;i--){
-      const d = filtered[i].data - filtered[i-1].data;
-      const dir = d > 0 ? 'up' : (d < 0 ? 'down' : 'flat');
-      if(streakDir === null){ streakDir = dir; if(dir==='flat') break; }
-      else if(dir === streakDir){ streak++; } else break;
-    }
-    const totalMoves = upCount + downCount + flatCount;
-    let p4 = `Dari ${totalMoves} pergerakan antarperiode, tercatat <b>${upCount} kali naik</b>, <b>${downCount} kali turun</b>, dan <b>${flatCount} kali tetap</b>`;
-    if(streak >= 2 && (streakDir === 'up' || streakDir === 'down')){
-      p4 += `, termasuk <b>${streak} periode ${streakDir==='up'?'kenaikan':'penurunan'} beruntun</b>`;
-    }
-    p4 += '.';
-    paras.push(p4);
-  }
-
-  if(filtered.length >= 6){
-    const previousWindow = filtered.slice(-6,-3);
-    const recentWindow = filtered.slice(-3);
-    const previousAverage = previousWindow.reduce((total,entry)=>total+entry.data,0) / previousWindow.length;
-    const recentAverage = recentWindow.reduce((total,entry)=>total+entry.data,0) / recentWindow.length;
-    const momentumChange = recentAverage - previousAverage;
-    const momentumPct = previousAverage>0 ? (momentumChange/previousAverage*100) : null;
-    const momentumWord = momentumChange > 0 ? 'menguat' : (momentumChange < 0 ? 'melemah' : 'relatif tetap');
-    let momentumText = `Momentum <b>${momentumWord}</b>: rata-rata tiga periode terbaru (${periodLabel(recentWindow[0])}–${periodLabel(recentWindow[recentWindow.length-1])}) sebesar <b>${fmtNum(recentAverage)}${satuan}</b>, dibanding <b>${fmtNum(previousAverage)}${satuan}</b> pada tiga periode sebelumnya`;
-    if(momentumPct !== null) momentumText += ` (${momentumPct>0?'+':''}${momentumPct.toFixedID(1)}%)`;
-    momentumText += '.';
-    paras.push(momentumText);
-  }
-
-  if(filtered.length >= 3){
-    const older = filtered[filtered.length-3], previous = filtered[filtered.length-2];
-    if(older.data>0 && previous.data>0){
-      const priorRate = (previous.data-older.data)/older.data*100;
-      const latestRate = (last.data-previous.data)/previous.data*100;
-      const rateShift = latestRate-priorRate;
-      const paceWord = rateShift > 0 ? 'menguat' : (rateShift < 0 ? 'melemah' : 'tetap');
-      paras.push(`Laju perubahan ${paceWord}: bergerak dari <b>${priorRate>0?'+':''}${priorRate.toFixedID(1)}%</b> menjadi <b>${latestRate>0?'+':''}${latestRate.toFixedID(1)}%</b> (${rateShift>0?'+':''}${rateShift.toFixedID(1)} poin persentase).`);
-    }
-  }
-
-  if(filtered.length >= 6){
-    const changes = filtered.slice(1).map((entry,index)=>entry.data-filtered[index].data);
-    const medianChange = seriesMedian(changes);
-    const deviations = changes.map(change=>Math.abs(change-medianChange));
-    const mad = seriesMedian(deviations);
-    const latestChange = changes[changes.length-1];
-    let isAnomaly = false;
-    if(mad > 0){
-      isAnomaly = Math.abs(0.6745*(latestChange-medianChange)/mad) >= 3.5;
-    }else{
-      const sortedChanges = changes.slice().sort((a,b)=>a-b);
-      const q1 = sortedChanges[Math.floor((sortedChanges.length-1)*0.25)];
-      const q3 = sortedChanges[Math.ceil((sortedChanges.length-1)*0.75)];
-      const iqr = q3-q1;
-      isAnomaly = iqr > 0
-        ? latestChange < q1-1.5*iqr || latestChange > q3+1.5*iqr
-        : latestChange !== medianChange;
-    }
-    if(isAnomaly){
-      paras.push(`<span class="trend-flat"><b>Sinyal anomali statistik:</b></span> perubahan terbaru pada <b>${periodLabel(last)}</b> (${latestChange>0?'+':''}${fmtNum(latestChange)}${satuan}) menyimpang dari pola perubahan historis. Ini penanda untuk ditinjau, bukan penjelasan penyebab.`);
-    }
-  }
-
+  if(!filtered || !filtered.length) return 'Tidak ada data pada rentang periode ini.';
+  const sat=SATUAN[indikator]||'', m=klkMode(indikator,sat), u=sat?' '+escapeHtml(sat):'';
+  const n=filtered.length, first=filtered[0], last=filtered[n-1], prev=filtered[n-2];
+  const B=t=>`<b>${t}</b>`, per=e=>B(periodLabel(e)), V=v=>fmtNum(v)+u, nama=B(escapeHtml(indikator));
+  const warna=d=>d>0?'trend-up':d<0?'trend-down':'trend-flat';
+  const kata=(d,a,b,c)=>d>0?a:d<0?b:c;
+  const ubah=(c,p)=>`<span class="${warna(c-p)}">${kata(c-p,'naik','turun','tidak berubah')}${c!==p?' '+klkBesar(indikator,sat,c,p):''}</span>`;
+  if(n===1) return `<p>Pada ${per(last)}, ${nama} tercatat ${B(V(last.data))}. Belum ada periode pembanding pada rentang ini.</p>`;
+  const P=[];
+  /* 1. posisi terkini dan perubahan terbaru */
+  let p=`${nama} pada ${per(last)} berada di angka ${B(V(last.data))}, ${ubah(last.data,prev.data)} dibanding ${per(prev)}.`;
   if(last.triwulan){
-    const quarter = triwulanToNum(last.triwulan);
-    const sameQuarter = filtered.filter(entry=>entry!==last && triwulanToNum(entry.triwulan)===quarter);
-    if(sameQuarter.length >= 2){
-      const seasonalAverage = sameQuarter.reduce((total,entry)=>total+entry.data,0)/sameQuarter.length;
-      const seasonalDiff = last.data-seasonalAverage;
-      const seasonalPct = seasonalAverage>0 ? seasonalDiff/seasonalAverage*100 : null;
-      const position = seasonalDiff > 0 ? 'di atas' : (seasonalDiff < 0 ? 'di bawah' : 'setara dengan');
-      let seasonalText = `${periodLabel(last)} berada <b>${position}</b> rata-rata historis TW ${last.triwulan} (${fmtNum(seasonalAverage)}${satuan}, dari ${sameQuarter.length} tahun pembanding)`;
-      if(seasonalPct!==null) seasonalText += ` sebesar ${seasonalDiff>0?'+':''}${seasonalPct.toFixedID(1)}%`;
-      seasonalText += '. Ini perbandingan musiman deskriptif, bukan proyeksi.';
-      paras.push(seasonalText);
-    }
+    const y=filtered.find(e=>e.tahun===last.tahun-1&&triwulanToNum(e.triwulan)===triwulanToNum(last.triwulan));
+    if(y&&y!==prev) p+=` Jika disandingkan dengan triwulan yang sama setahun sebelumnya (${per(y)}), posisinya ${ubah(last.data,y.data)}.`;
   }
-
-  return paras.map(p=>`<p>${p}</p>`).join(' ');
+  P.push(p);
+  /* 2. lintasan jangka panjang */
+  const th=first.triwulan&&last.triwulan?((last.tahun*4+triwulanToNum(last.triwulan))-(first.tahun*4+triwulanToNum(first.triwulan)))/4:last.tahun-first.tahun;
+  p=`Ditarik lebih panjang, sejak ${per(first)} indikator ini secara kumulatif ${ubah(last.data,first.data)}`;
+  if((m==='growth'||m==='both')&&first.data>0&&last.data>0&&th>=1) p+=`, atau tumbuh rata-rata ${B(fmtNum((Math.pow(last.data/first.data,1/th)-1)*100)+'% per tahun')} (CAGR)`;
+  else if(m==='poin'||m==='abs') p+=`, dengan rata-rata pergeseran ${B(fmtNum((last.data-first.data)/(n-1))+(m==='poin'?' poin':u))} per periode`;
+  P.push(p+'.');
+  /* 3. momentum, rentang, sebaran */
+  const d=filtered.slice(1).map((e,i)=>e.data-filtered[i].data);
+  const laju=filtered.slice(1).map((e,i)=>filtered[i].data>0?(e.data/filtered[i].data-1)*100:null);
+  const seriUkur=m==='growth'?laju:filtered.map(e=>e.data), labelUkur=m==='growth'?filtered.slice(1):filtered;
+  const sah=seriUkur.map((v,i)=>({v,e:labelUkur[i]})).filter(x=>x.v!==null&&isFinite(x.v));
+  if(n>=3){
+    let q='';
+    const kini=m==='growth'?laju[n-2]:d[n-2], lalu=m==='growth'?laju[n-3]:d[n-3], sk=m==='growth'?'%':m==='poin'?' poin':u;
+    if(kini!==null&&lalu!==null) q=`Dari sisi momentum, ${m==='growth'?'laju pertumbuhan':'perubahan'} terbaru ${B(fmtNum(kini)+sk)} ${kata(kini-lalu,'lebih tinggi','lebih rendah','sama')} ${kini===lalu?'dengan':'dibanding'} periode sebelumnya (${B(fmtNum(lalu)+sk)})${kini*lalu<0?', sekaligus menandai pembalikan arah':''}. `;
+    let beruntun=0; const arah=Math.sign(d[d.length-1]);
+    for(let i=d.length-1;i>=0&&arah&&Math.sign(d[i])===arah;i--) beruntun++;
+    const naik=d.filter(x=>x>0).length, turun=d.filter(x=>x<0).length;
+    q+=`Sepanjang ${d.length} pergerakan tercatat ${naik} kali naik dan ${turun} kali turun`+(beruntun>=2?`, dengan ${B(beruntun+' periode beruntun '+(arah>0?'menguat':'melemah'))} hingga saat ini`:'')+'.';
+    P.push(q);
+  }
+  if(sah.length>=2){
+    const mx=sah.reduce((a,b)=>b.v>a.v?b:a), mn=sah.reduce((a,b)=>b.v<a.v?b:a), avg=sah.reduce((s,x)=>s+x.v,0)/sah.length;
+    const sd=Math.sqrt(sah.reduce((s,x)=>s+(x.v-avg)**2,0)/sah.length), now=sah[sah.length-1].v;
+    const s=v=>fmtNum(v)+(m==='growth'?'%':u);
+    let q=`${m==='growth'?'Pertumbuhan':'Nilai'} tertinggi terjadi pada ${per(mx.e)} (${s(mx.v)}) dan terendah pada ${per(mn.e)} (${s(mn.v)}). Terhadap rata-ratanya sebesar ${B(s(avg))}, capaian terkini berada ${kata(now-avg,'di atas','di bawah','tepat pada')} garis tersebut`;
+    q+=`, dengan simpangan baku ±${fmtNum(sd)}${m==='growth'||m==='poin'?' poin':u}`;
+    if(m==='both'&&avg){const cv=Math.abs(sd/avg*100);q+=` (koefisien variasi ${fmtNum(cv)}%), sehingga pergerakannya tergolong ${cv>=25?'fluktuatif':cv>=10?'cukup dinamis':'relatif stabil'}`;}
+    P.push(q+'.');
+  }
+  return P.map(x=>`<p>${x}</p>`).join('');
 }
 
 /* Pola musiman (Triwulanan): tiap tahun = satu garis di sumbu TW I–IV; garis putus-putus = rata-rata semua tahun */
@@ -12720,7 +12616,7 @@ function refreshDetail(entries, fromYear, toYear){
   let changeStr = '—';
   if(latest && prev && prev.data !== 0){
     const pct = ((latest.data-prev.data)/prev.data)*100;
-    changeStr = (pct>0?'▲ +':'▼ ') + pct.toFixedID(1) + '%';
+    changeStr = (pct>0?'▲ ':pct<0?'▼ ':'') + klkTanda(currentSeriesKey.sub,SATUAN[currentSeriesKey.sub],latest.data,prev.data);
   }
   const max = filtered.length ? Math.max(...values) : NaN;
   const min = filtered.length ? Math.min(...values) : NaN;
@@ -19461,6 +19357,314 @@ const IPH = (function(){
 function renderIPHView(){ IPH.view(); }
 window.renderIphView = renderIPHView;
 
+</script>
+<script>
+/* ===== Cetak Khazanah (Word) ===== */
+(function(){
+const PUB_DEF='Khazanah Indikator Sosial Ekonomi Tahun 2026', W=8270, BAR='859DAA';
+const NORM=s=>String(s||'').replace(/\s+/g,' ').trim();
+const E=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const TEMA={'Kemiskinan':['1F3A5F','rumah'],'Ketimpangan':['6B3FA0','timbang'],'Ketenagakerjaan':['9A5B13','orang'],'Indeks Pembangunan Manusia':['0F766E','batang'],'Konsumsi':['B4532A','keranjang'],'Gender':['A63D6B','orang'],'Pendidikan':['1D4ED8','toga'],'Penduduk':['475569','orang'],'PDRB':['14532D','batang'],'Penanaman Modal':['155E75','koin'],'Upah':['7C5E10','koin'],'Konstruksi':['C2410C','rumah'],'Pariwisata':['0369A1','palem'],'PDRB Lapangan Usaha':['3F6212','pabrik'],'PDRB Pengeluaran':['7F1D1D','pai']};
+const fmt=(v,d)=>v.toLocaleString('id-ID',{minimumFractionDigits:d,maximumFractionDigits:d});
+
+/* ---------- data dari STORE dashboard ---------- */
+function katalog(){
+  const out=new Map();
+  (STORE.__order||[]).forEach(per=>Object.entries(STORE[per]).forEach(([kat,a])=>Object.entries(a).forEach(([kel,b])=>Object.entries(b).forEach(([sub,arr])=>{
+    const key=[kat,kel,NORM(sub)].join('|');
+    if(!out.has(key)) out.set(key,{key,kat,kel,sub,name:NORM(sub),per:{}});
+    out.get(key).per[per]=arr;
+  }))));
+  return [...out.values()].sort((a,b)=>(a.kat!=='Sosial')-(b.kat!=='Sosial'));
+}
+function seri(it,n){
+  const per=it.per.Tahunan?'Tahunan':Object.keys(it.per)[0], tri=per!=='Tahunan', m=new Map();
+  it.per[per].forEach(r=>m.set(tri?`TW ${r.triwulan} ${r.tahun}`:String(r.tahun),r.data));
+  const e=[...m].slice(-n); return {lab:e.map(x=>x[0]),vs:e.map(x=>x[1])};
+}
+function definisi(it){
+  const k=Object.keys(DEFINISI).find(x=>NORM(x)===it.name); if(k) return DEFINISI[k];
+  if(it.name.startsWith('Laju Pertumbuhan')) return 'Persentase perubahan PDRB dibandingkan periode pembandingnya. Sederhananya: menunjukkan seberapa cepat ekonomi tumbuh. Kenaikan pada indikator ini menunjukkan pertumbuhan semakin tinggi, sedangkan penurunan menunjukkan perlambatan.';
+  const h=it.name.includes('Berlaku')?'harga berlaku':'harga konstan 2010';
+  let m=it.name.match(/(Lapangan Usaha|Komponen) (.+)$/);
+  if(it.name.startsWith('Nilai Tambah')&&m) return `Nilai ${m[1]==='Komponen'?'komponen pengeluaran':'tambah lapangan usaha'} ${m[2]} dalam PDRB, dihitung atas dasar ${h}. Sederhananya: menunjukkan besarnya peran ${m[2]} dalam perekonomian. Kenaikan pada indikator ini menunjukkan nilainya bertambah, sedangkan penurunan menunjukkan nilainya berkurang.`;
+  return 'Definisi indikator ini belum tersedia di sheet.';
+}
+function satuan(it){
+  let u=SATUAN[it.sub]||'';
+  if(it.name==='Rasio Gini'||/^Indeks Ke(dalaman|parahan)/.test(it.name)) return {u:'Indeks',pct:true};
+  return {u,pct:u==='Persen'};
+}
+function konteks(it,all,z,v){ // pembanding dari data lain pada periode yang sama
+  const nilai=x=>{const s=seri(x,40),i=s.lab.indexOf(z);return i<0?null:s.vs[i];};
+  const m=it.name.match(/^(.*Lapangan Usaha )/);
+  if(m){const g=all.filter(x=>x.kel===it.kel&&x.name.startsWith(m[1])).map(nilai).filter(x=>x!==null);
+    if(g.length>4) return {rank:g.filter(x=>x>v).length+1,dari:g.length};}
+  if(/Laki-?[Ll]aki|Perempuan/.test(it.name)){const lk=/Laki/.test(it.name);
+    const p=all.find(x=>x.name===(lk?it.name.replace(/Laki-?[Ll]aki/,'Perempuan'):it.name.replace('Perempuan','Laki-Laki'))||(x.name.toLowerCase().replace('-','')===(lk?it.name.replace(/Laki-?[Ll]aki/,'Perempuan'):it.name.replace('Perempuan','Laki-laki')).toLowerCase().replace('-','')));
+    const q=p&&nilai(p); if(p&&q!==null&&p!==it) return {pasangan:lk?'perempuan':'laki-laki',q};}
+  return {};
+}
+function narasi(i,it,lab,vs,all){
+  const {u,pct}=satuan(it), dec=vs.every(Number.isInteger)?0:2, f=v=>fmt(v,dec);
+  const su=(u==='Indeks'||u==='Poin')?'':' '+u.toLowerCase(), du=(pct||u==='Indeks'||u==='Poin')?' poin':su;
+  const tanpa=klkMode(it.name,u)!=='both'&&!it.name.includes('Harga Konstan');
+  const V=v=>f(v)+su, B=t=>[t], n=vs.length, a=lab[0], z=lab[n-1], last=vs[n-1], name=it.name;
+  const beda=(x,y)=>name.includes('Harga Konstan')&&x>0?fmt(Math.abs(y/x-1)*100,2)+'%':f(Math.abs(y-x))+du+(!tanpa&&x>0&&y>0?` (${fmt(Math.abs(y-x)/x*100,2)}%)`:'');
+  if(n===1) return [`Data ${name} yang tersedia baru untuk ${z}, yaitu `,B(V(last)),'.'];
+  let h=i*7; for(const c of name) h=(h*31+c.charCodeAt(0))>>>0;
+  const P=(arr,k=0)=>arr[(h>>>(k*3))%arr.length];
+  const d=last-vs[n-2], D=last-vs[0], st=vs.slice(1).map((v,k)=>v-vs[k]), hi=Math.max(...vs), lo=Math.min(...vs);
+  const nol=x=>Math.abs(x)<1e-9, now=B(V(last));
+  const buka=nol(d)?P([[`Tidak ada pergeseran pada ${z}: ${name} bertahan di `,now,'.'],[`${name} pada ${z} masih sama dengan periode sebelumnya, yakni `,now,'.']]):P([
+    [`Pada ${z}, ${name} di Kabupaten Klungkung tercatat `,now,`, ${d>0?'naik':'turun'} `,B(beda(vs[n-2],last)),` dari ${lab[n-2]}.`],
+    [`${d>0?'Kenaikan':'Penurunan'} sebesar `,B(beda(vs[n-2],last)),` membawa ${name} ke angka `,now,` pada ${z}.`],
+    [`Kabupaten Klungkung menutup ${z} dengan ${name} sebesar `,now,`; dibanding ${lab[n-2]}, angkanya ${d>0?'bertambah':'berkurang'} `,B(beda(vs[n-2],last)),'.'],
+    [`${name} bergerak ${d>0?'ke atas':'ke bawah'} pada ${z}. Posisinya kini `,now,', dengan selisih ',B(beda(vs[n-2],last)),' dari periode sebelumnya.'],
+    [`Dari ${V(vs[n-2])} pada ${lab[n-2]}, ${name} ${d>0?'menguat menjadi':'menyusut menjadi'} `,now,` pada ${z}.`],
+    [`Angka `,now,` menjadi catatan ${name} untuk ${z}, ${d>0?'lebih tinggi':'lebih rendah'} `,B(beda(vs[n-2],last)),' dari sebelumnya.']]);
+  const ide=[]; const k=konteks(it,all||[],z,last);
+  if(k.rank) ide.push([`Di antara ${k.dari} lapangan usaha, nilainya menempati peringkat ke-${k.rank} pada ${z}.`]);
+  if(k.pasangan&&!nol(last-k.q)) ide.push([`Pada periode yang sama, angka ini ${last>k.q?'berada di atas':'masih di bawah'} capaian ${k.pasangan} (${V(k.q)}), dengan jarak `,B(f(Math.abs(last-k.q))+du),'.']);
+  let run=1; for(let j=st.length-2;j>=0&&st[j]*d>0;j--) run++;
+  if(!nol(d)&&run>=2) ide.push([run===st.length?`Arah ${d>0?'naik':'turun'} ini berlangsung tanpa jeda sejak ${a}.`:`Ini merupakan ${d>0?'kenaikan':'penurunan'} dalam ${run} periode beruntun.`]);
+  else if(st.length>1&&d*st[st.length-2]<0) ide.push([P([`Capaian ini membalik arah, setelah periode sebelumnya justru ${st[st.length-2]>0?'meningkat':'menurun'}.`,`Terjadi titik balik, karena pada ${lab[n-2]} indikator ini masih bergerak ${st[st.length-2]>0?'naik':'turun'}.`],1)]);
+  if(st.length>1&&d*st[st.length-2]>0&&!nol(Math.abs(d)-Math.abs(st[st.length-2]))) ide.push([`Lajunya ${Math.abs(d)>Math.abs(st[st.length-2])?'lebih cepat':'melambat'} dibanding perubahan periode sebelumnya.`]);
+  const rata=vs.reduce((x,y)=>x+y,0)/n;
+  if(n>2&&!nol(last-rata)) ide.push([P([`Angka terakhir berada ${last>rata?'di atas':'di bawah'} rata-rata ${n} periode, yaitu ${V(+rata.toFixed(2))}.`,`Dengan rata-rata ${a}–${z} sebesar ${V(+rata.toFixed(2))}, posisi terkini tergolong ${last>rata?'lebih tinggi':'lebih rendah'} dari kebiasaan.`],2)]);
+  if(hi!==lo){ if(last===hi) ide.push([`Nilai tersebut sekaligus yang tertinggi sepanjang ${a}–${z}.`]); else if(last===lo) ide.push([`Nilai tersebut juga menjadi yang terendah sepanjang ${a}–${z}.`]);
+    else ide.push([P([`Rekor tertinggi dalam rentang ini masih ${V(hi)} pada ${lab[vs.indexOf(hi)]}.`,`Sepanjang ${a}–${z}, angkanya berkisar antara ${V(lo)} dan ${V(hi)}.`],3)]); }
+  const jump=st.map(Math.abs), j=jump.indexOf(Math.max(...jump));
+  if(st.length>2&&j<st.length-1) ide.push([`Lompatan paling tajam terjadi pada ${lab[j+1]}, ketika angkanya ${st[j]>0?'naik':'turun'} ${beda(vs[j],vs[j+1])}.`]);
+  if(!nol(D)&&n>2) ide.push([P([`Secara akumulatif sejak ${a}, perubahannya mencapai `,`Bila ditarik dari ${a}, ${D>0?'tambahannya':'pengurangannya'} sebesar `],4),B(beda(vs[0],last)),'.']);
+  // pilih 2–3 temuan berbeda, urutan bergeser antarindikator
+  const awal=(k.rank||k.pasangan)?[ide.shift()]:[], r=ide.length?h%ide.length:0, urut=ide.slice(r).concat(ide.slice(0,r));
+  const out=buka.slice(); let len=out.join('').length, c=0;
+  for(const s of awal.concat(urut)){ const L=s.join('').length; if(c>=3||(c&&len+L>430)) continue; out.push(' ',...s); len+=L; c++; }
+  return out;
+}
+
+/* ---------- gambar (canvas) ---------- */
+function kanvas(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);return c.toDataURL('image/png').split(',')[1];}
+function ikon(g,k,x,y,s){ // x,y = kiri bawah
+  g.save();g.translate(x,y);g.scale(s,-s);g.lineWidth=.04;
+  const R=(a,b,c,d)=>g.fillRect(a,b,c,d), O=(a,b,r)=>{g.beginPath();g.arc(a,b,r,0,7);g.fill();};
+  const P=(...p)=>{g.beginPath();p.forEach((q,i)=>g[i?'lineTo':'moveTo'](q[0],q[1]));g.fill();};
+  const L=(...p)=>{g.beginPath();p.forEach((q,i)=>g[i?'lineTo':'moveTo'](q[0],q[1]));g.stroke();};
+  if(k==='rumah'){R(.1,0,.55,.5);P([0,.5],[.38,.85],[.76,.5]);R(.72,0,.26,.35);P([.68,.35],[.85,.55],[1.02,.35]);}
+  else if(k==='timbang'){L([.5,0],[.5,.9]);L([.1,.75],[.9,.85]);R(.3,0,.4,.07);P([0,.4],[.2,.4],[.1,.75]);P([.8,.5],[1,.5],[.9,.85]);}
+  else if(k==='orang'){O(.3,.7,.14);R(.14,0,.32,.52);O(.72,.6,.12);R(.59,0,.26,.43);}
+  else if(k==='keranjang'){P([0,.5],[1,.5],[.82,0],[.18,0]);L([.2,.5],[.5,.95],[.8,.5]);O(.4,.6,.13);O(.62,.62,.15);}
+  else if(k==='toga'){P([0,.6],[.5,.85],[1,.6],[.5,.38]);R(.28,.22,.44,.25);L([.9,.6],[.9,.2]);R(.1,0,.8,.14);}
+  else if(k==='koin'){[2,4,6].forEach((n,i)=>{for(let j=0;j<n;j++)R(i*.34,j*.13,.28,.09);});}
+  else if(k==='palem'){L([.45,0],[.55,.65]);[[.1,.55],[.2,.9],[.6,1],[.95,.75],[.85,.45]].forEach(q=>P([.55,.65],[(q[0]+.55)/2,(q[1]+.65)/2+.14],q));}
+  else if(k==='pabrik'){R(0,0,1,.35);P([0,.35],[0,.62],[.3,.35],[.3,.62],[.6,.35],[.6,.62],[.9,.35]);R(.82,.35,.13,.6);}
+  else if(k==='pai'){[[0,2.2,1],[2.35,4.3,.7],[4.45,6.15,.4]].forEach(a=>{const al=g.globalAlpha;g.globalAlpha=al*a[2];g.beginPath();g.moveTo(.5,.5);g.arc(.5,.5,.5,a[0],a[1]);g.fill();g.globalAlpha=al;});}
+  else{[.35,.55,.45,.85].forEach((h,i)=>R(i*.25,0,.17,h));L([.05,.5],[.35,.72],[.6,.65],[.95,1]);}
+  g.restore();
+}
+const warna=(g,c,a)=>{g.fillStyle=g.strokeStyle='#'+c;g.globalAlpha=a;};
+const banner=(c,k)=>kanvas(380,140,g=>{warna(g,c,.17);[90,120,100].forEach((s,i)=>ikon(g,k,20+i*120,128,s));});
+const pita=(c,k)=>kanvas(1060,150,g=>{warna(g,c,.16);g.fillRect(20,140,1020,2);for(let i=0;i<7;i++)ikon(g,k,30+i*150,135,i%2?80:105);});
+const acak=n=>Math.random()*n;
+const MOTIF=['ombak','lingkaran','kawung','daun','bukit','titik'];
+function motif(g,m,c,w,y,h){ // ornamen acak di area selebar w, mulai y setinggi h
+  const s=h/4;
+  if(m==='ombak'||m==='bukit'){for(let k=0;k<3;k++){const f=acak(6),base=y+h*(.3+k*.2),A=h*(m==='bukit'?.28:.11),fr=(m==='bukit'?1.3:2.4)+acak(1);
+    warna(g,c,.07);g.beginPath();g.moveTo(0,y+h);for(let x=0;x<=w;x+=8)g.lineTo(x,base+Math.sin(x/w*6.28*fr+f)*A);g.lineTo(w,y+h);g.fill();}}
+  else if(m==='lingkaran'){for(let i=0;i<9;i++){const r=s*(.4+acak(1.1)),x=acak(w),t=y+acak(h);warna(g,c,.05+acak(.05));g.beginPath();g.arc(x,t,r,0,7);g.fill();g.lineWidth=2;g.beginPath();g.arc(x+r*.3,t-r*.2,r*1.25,0,7);g.stroke();}}
+  else if(m==='kawung'){const r=Math.max(16,h/7);warna(g,c,.09);for(let x=r;x<w;x+=r*2)for(let t=y+h*.35;t<y+h;t+=r*2)for(let q=0;q<4;q++){g.save();g.translate(x,t);g.rotate(q*Math.PI/2+Math.PI/4);g.beginPath();g.ellipse(r*.62,0,r*.6,r*.3,0,0,7);g.fill();g.restore();}}
+  else if(m==='daun'){for(let i=0;i<26;i++){g.save();g.translate(acak(w),y+acak(h));g.rotate(acak(6.28));const L=s*(.4+acak(.8));warna(g,c,.06+acak(.08));g.beginPath();g.moveTo(-L,0);g.quadraticCurveTo(0,-L*.6,L,0);g.quadraticCurveTo(0,L*.6,-L,0);g.fill();g.restore();}}
+  else{for(let x=20;x<w;x+=34)for(let t=y+10;t<y+h;t+=34){warna(g,c,.04+.14*(t-y)/h*Math.random());g.beginPath();g.arc(x,t,5,0,7);g.fill();}}
+}
+const pilih=a=>a[Math.floor(acak(a.length))];
+const samar=(img,w,h,alpha)=>kanvas(w,h,g=>{const k=Math.max(w/img.width,h/img.height);g.globalAlpha=alpha;g.drawImage(img,(w-img.width*k)/2,(h-img.height*k)/2,img.width*k,img.height*k);});
+const sampul=(c,k,imgs)=>imgs.length?samar(pilih(imgs),880,1250,.16):kanvas(880,1250,g=>{
+  const m=pilih(MOTIF);motif(g,m,c,880,0,260);motif(g,pilih(MOTIF),c,880,900,350);warna(g,c,.15);ikon(g,k,392,825,96);
+});
+const hias=(c,k,w,h,imgs)=>imgs.length?samar(pilih(imgs),w,h,.22):Math.random()<.35?(w<500?banner(c,k):pita(c,k)):kanvas(w,h,g=>motif(g,pilih(MOTIF),c,w,0,h));
+function grafik(col,it,lab,vs,jenis){return kanvas(1070,410,g=>{
+  const n=vs.length, dec=vs.every(Number.isInteger)?0:2, lo=Math.min(...vs), hi=Math.max(...vs), r=(hi-lo)||Math.abs(hi)*.1||1;
+  const min=Math.min(0,lo), max=Math.max(0,hi), span=(max-min)||1;
+  if(jenis==='datar'){
+    const th=325/n, z=190+(-min/span)*740, fs=Math.min(22,Math.max(14,th*.5));g.font=`${fs}px Segoe UI,Arial`;
+    vs.forEach((v,i)=>{const y=52+i*th, L=v/span*740, c=i===n-1?'C2610C':col;
+      warna(g,'475569',1);g.textAlign='right';g.fillText(lab[i],min<0?110:180,y+th*.62);
+      warna(g,c,i===n-1?1:.75);g.fillRect(z,y+th*.14,L,th*.72);
+      warna(g,c,1);g.textAlign=v<0?'right':'left';g.fillText(fmt(v,dec),z+L+(v<0?-8:8),y+th*.62);});
+  } else if(jenis==='batang'){
+    const lw=990/n, z=80+max/span*255;g.textAlign='center';
+    vs.forEach((v,i)=>{const x=40+i*lw+lw*.2, H=v/span*255, c=i===n-1?'C2610C':col;
+      warna(g,c,i===n-1?1:.75);g.fillRect(x,z-H,lw*.6,H);
+      warna(g,c,1);g.font=`bold ${n>8?16:21}px Segoe UI,Arial`;g.fillText(fmt(v,dec),x+lw*.3,v<0?z-H+22:z-H-9);
+      warna(g,'475569',1);g.font=`${n>8?15:20}px Segoe UI,Arial`;g.fillText(lab[i],x+lw*.3,380);});
+  } else {
+  const X=i=>n===1?535:60+i*950/(n-1), Y=v=>350-(v-(lo-r*.35))/(r*1.7)*275, p=vs.map((v,i)=>[X(i),Y(v)]);
+  const jalur=()=>{g.moveTo(...p[0]);for(let i=1;i<n;i++){const m=(p[i-1][0]+p[i][0])/2;g.bezierCurveTo(m,p[i-1][1],m,p[i][1],...p[i]);}};
+  if(n>1){warna(g,col,.09);g.beginPath();jalur();g.lineTo(X(n-1),350);g.lineTo(X(0),350);g.fill();warna(g,col,1);g.lineWidth=3.5;g.beginPath();jalur();g.stroke();}
+  g.textAlign='center';
+  p.forEach(([x,y],i)=>{const c=i===n-1?'C2610C':col;warna(g,c,1);g.beginPath();g.arc(x,y,7,0,7);g.fill();
+    g.font=`bold ${n>8?16:21}px Segoe UI,Arial`;g.fillText(fmt(vs[i],dec),x,y-18);
+    if(n<=8||i%2===(n-1)%2){warna(g,'475569',1);g.font=`${n>8?16:20}px Segoe UI,Arial`;g.fillText(lab[i],x,380);}});
+  }
+  if(jenis==='garis'){warna(g,'CBD5E1',1);g.fillRect(20,350,1030,2);}g.textAlign='left';warna(g,'111827',1);g.font='bold 22px Segoe UI,Arial';
+  g.fillText(`Perkembangan ${lab[0]}–${lab[n-1]} (${satuan(it).u})`,22,30);
+  warna(g,'64748B',1);g.textAlign='right';g.font='italic 16px Segoe UI,Arial';g.fillText('Sumber: Data Statistik Kabupaten Klungkung',1045,405);
+});}
+
+/* ---------- XML Word ---------- */
+function susun(zip,items,opt){
+  const rels=[];let nid=0,did=0,nf=0;const ftypes=[];
+  const rel=(t,type)=>{const id='r'+(++nid);rels.push(`<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type||'image'}" Target="${t}"/>`);return id;};
+  const png=(name,b64)=>{zip.file('word/media/'+name+'.png',b64,{base64:true});return rel('media/'+name+'.png');};
+  const run=(t,sz,col='1F2937',b=false,sp=0)=>`<w:r><w:rPr>${b?'<w:b/>':''}<w:color w:val="${col}"/>${sp?`<w:spacing w:val="${sp}"/>`:''}<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/></w:rPr><w:t xml:space="preserve">${E(t)}</w:t></w:r>`;
+  const par=(r='',o={})=>`<w:p><w:pPr>${o.x||''}<w:spacing w:before="${o.b||0}" w:after="${o.a||0}" w:line="${o.l||240}" w:lineRule="${o.rule||'auto'}"/>${o.ind||''}${o.jc?`<w:jc w:val="${o.jc}"/>`:''}</w:pPr>${r}</w:p>`;
+  const tipis=(x)=>par('',{l:20,rule:'exact',x});
+  const graf=(rid,cx,cy)=>{const i=++did;return `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${i}" name="g${i}.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;};
+  const img=(rid,w,h)=>{const cx=Math.round(w*914400),cy=Math.round(h*914400),g=graf(rid,cx,cy);return `<w:r><w:drawing><wp:inline><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${did}" name="p${did}"/>${g}</wp:inline></w:drawing></w:r>`;};
+  const latar=rid=>{const cx=176*36000,cy=250*36000,g=graf(rid,cx,cy);return `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="0" behindDoc="1" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:wrapNone/><wp:docPr id="${did}" name="p${did}"/>${g}</wp:anchor></w:drawing></w:r>`;};
+  const tc=(w,c,extra='')=>`<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${extra}</w:tcPr>${c}</w:tc>`;
+  const fill=c=>`<w:shd w:val="clear" w:color="auto" w:fill="${c}"/>`;
+  const tabel=(tblPr,widths,rows)=>`<w:tbl><w:tblPr><w:tblW w:w="${W}" w:type="dxa"/>${tblPr}</w:tblPr><w:tblGrid>${widths.map(w=>`<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>`;
+  const tr=(h,rule,cells)=>`<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="${h}" w:hRule="${rule}"/></w:trPr>${cells}</w:tr>`;
+  const box=(col,cells,h,widths=[W])=>{
+    const bd=['top','left','bottom','right'].map(s=>`<w:${s} w:val="single" w:sz="12" w:space="0" w:color="${col}"/>`).join('');
+    const mar=`<w:tblCellMar><w:top w:w="100" w:type="dxa"/><w:left w:w="220" w:type="dxa"/><w:bottom w:w="80" w:type="dxa"/><w:right w:w="220" w:type="dxa"/></w:tblCellMar>`;
+    const span=widths.length>1?`<w:gridSpan w:val="${widths.length}"/>`:'';
+    return tabel(`<w:tblBorders>${bd}</w:tblBorders><w:tblLayout w:type="fixed"/>${mar}`,widths,tr(h,'atLeast',cells.map((c,i)=>tc(widths[i],c)).join(''))+tr(130,'exact',tc(W,tipis(),span+fill(col))));
+  };
+  const footer=(text,genap)=>{
+    const name=`footer${++nf}.xml`;let body=par();
+    if(text){
+      const rp='<w:rPr><w:b/><w:color w:val="FFFFFF"/><w:sz w:val="20"/></w:rPr>';
+      const num=par(`<w:fldSimple w:instr=" PAGE "><w:r>${rp}<w:t>1</w:t></w:r></w:fldSimple>`,{jc:'center',b:40});
+      const tx=par(run(text,17,'6B7280'),{jc:genap?'right':'left',b:40});
+      const wd=genap?[1130,W-1130]:[W-1130,1130], c1=tc(1130,num,fill(BAR)), c2=tc(W-1130,tx);
+      body=par('',{l:30,rule:'exact',x:`<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="${BAR}"/></w:pBdr>`})
+        +tabel('<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar>',wd,
+          tr(120,'exact',tc(W,tipis(),'<w:gridSpan w:val="2"/>'+fill(BAR)))+tr(360,'exact',genap?c1+c2:c2+c1))+tipis();
+    }
+    zip.file('word/'+name,`<?xml version="1.0" encoding="UTF-8"?><w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${body}</w:ftr>`);
+    ftypes.push(name);return rel(name,'footer');
+  };
+  const kosongF=footer(), KOSONG=[kosongF,kosongF], genapF=footer(opt.judul,true), pasang=t=>[footer(t),genapF];
+  const sect=(f,fm='decimal',start)=>`<w:sectPr><w:footerReference w:type="default" r:id="${f[0]}"/><w:footerReference w:type="even" r:id="${f[1]}"/><w:type w:val="nextPage"/><w:pgSz w:w="9979" w:h="14173"/><w:pgMar w:top="794" w:right="850" w:bottom="1077" w:left="850" w:header="340" w:footer="340" w:gutter="0"/><w:pgNumType w:fmt="${fm}"${start?` w:start="${start}"`:''}/></w:sectPr>`;
+  const akhiri=s=>par('',{l:20,rule:'exact',x:''}).replace('<w:pPr>','<w:pPr>').replace('</w:pPr>',s+'</w:pPr>');
+  const kosong=()=>akhiri(sect(KOSONG));
+  const judulHal=t=>par(run(t,32,'111827',true,40),{jc:'center',a:300});
+
+  const groups=[...new Set(items.map(i=>i.kat+'|'+i.kel))];let p=1;const sekat=opt.sekat!=='tanpa', imgs=opt.imgs||[];
+  const toc=groups.map(g=>{const sub=items.filter(i=>i.kat+'|'+i.kel===g),start=sekat?p+2:p,last=start+sub.length-1;p=!sekat?last+1:last%2===0?last+1:last+2;return {kat:sub[0].kat,kel:sub[0].kel,sub,start,last};});
+
+  const body=[judulHal('KATA PENGANTAR')];
+  opt.kata.split(/\n+/).filter(Boolean).forEach(t=>body.push(par(run(t,22),{jc:'both',a:160,l:300,ind:'<w:ind w:firstLine="567"/>'})));
+  [[`Klungkung, ${opt.tanggal}`,400],['Kepala Badan Pusat Statistik',0],['Kabupaten Klungkung',0],[opt.kepala,1200]].forEach(([t,b])=>body.push(par(run(t,22),{jc:'center',b,ind:'<w:ind w:left="4100"/>'})));
+  body.push(akhiri(sect(pasang('Kata Pengantar'),'lowerRoman',1)),akhiri(sect(KOSONG,'lowerRoman')),judulHal('DAFTAR ISI'));
+  const baris=(t,pg,lvl,bm)=>`<w:p><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="${W}"/></w:tabs><w:spacing w:before="${lvl?30:160}" w:after="40"/><w:ind w:left="${lvl?400:0}"/></w:pPr>${run(t,lvl?20:22,'111827',!lvl)}<w:r><w:tab/></w:r>${bm!=null?`<w:fldSimple w:instr=" PAGEREF bab${bm} \\h ">${run(String(pg),20)}</w:fldSimple>`:run(String(pg),20)}</w:p>`;
+  body.push(baris('KATA PENGANTAR','i',0),baris('DAFTAR ISI','iii',0));
+  toc.forEach((g,i)=>{if(!i||toc[i-1].kat!==g.kat)body.push(baris(g.kat.toUpperCase(),g.start,0,i));body.push(baris(g.kel,g.start,1,i));});
+  body.push(akhiri(sect(pasang('Daftar Isi'),'lowerRoman')),akhiri(sect(KOSONG,'lowerRoman')));
+
+  let n=0; const semua=katalog();
+  toc.forEach((g,gi)=>{
+    const [col,kind]=TEMA[g.kel]||['334155','batang'];
+    if(sekat)body.push(par((opt.sekat==='ornamen'?latar(png('s'+gi,sampul(col,kind,imgs))):'')+run(g.kat.toUpperCase(),22,col,true,120),{jc:'center',b:4300,a:160}),
+      par('',{a:300,x:`<w:pBdr><w:bottom w:val="single" w:sz="18" w:space="10" w:color="${col}"/></w:pBdr>`,ind:'<w:ind w:left="3000" w:right="3000"/>'}),
+      par(run(g.kel.toUpperCase(),g.kel.length>14?48:68,'111827',true,30),{jc:'center',a:180}),
+      par(run('Indikator Statistik Daerah • Kabupaten Klungkung',18,'64748B'),{jc:'center'}),
+      akhiri(sect(KOSONG,'decimal',gi?0:1)),kosong());
+    g.sub.forEach((it,j)=>{
+      const {lab,vs}=seri(it,opt.n);n++;
+      const jenis=opt.grafik==='ganti'?['garis','batang','datar'][n%3]:opt.grafik;
+      const rc=png('c'+n,grafik(col,it,lab,vs,jenis)), text=definisi(it);
+      const r1=png('a'+n,hias(col,kind,380,140,imgs)), r2=png('d'+n,hias(col,kind,1060,150,imgs));
+      const x=text.split(/Sederhananya\s*:/), rest=x[1]||'', k=rest.search(/Kenaikan|Jika|Nilai positif/);
+      const head=x[0].trim(), simp=(k<0?rest:rest.slice(0,k)).trim();
+      let interp=k<0?'':rest.slice(k).trim();
+      if(it.name.includes('Lapangan Usaha ')) interp='Kenaikan pada lapangan usaha ini menunjukkan pertumbuhan yang positif, sementara penurunannya mengindikasikan pertumbuhan negatif pada lapangan usaha tersebut.';
+      const sz=text.length<650?18:16, lbl=t=>run(t,15,col,true,30);
+      let c2=par(lbl('DEFINISI & INTERPRETASI'),{a:60})+par(run(head,sz),{jc:'both',a:60});
+      if(simp) c2+=par(run('Sederhananya: ',sz,col,true)+run(simp,sz),{jc:'both',a:60});
+      if(interp) c2+=par(run(interp,sz),{jc:'both',a:60});
+      c2+=par(img(r2,5.3,.75),{jc:'center'});
+      const nar=narasi(n,it,lab,vs,semua).map(t=>Array.isArray(t)?run(t[0],18,col,true):run(t,18)).join('');
+      const c3=par(lbl(`PERKEMBANGAN ${lab[0]}–${lab[lab.length-1]}`),{a:60})+par(nar,{jc:'both',a:80,l:250})+par(img(rc,5.35,2.05),{jc:'center'});
+      const L=it.name.length;
+      const c1=par(run(g.kel.toUpperCase(),14,col,true,40),{a:30})+par(run(it.name.toUpperCase(),L<38?28:L<80?22:20,'111827',true));
+      body.push(tipis(j||(!sekat&&gi)?'':''),j?tipis('<w:pageBreakBefore/>'):par(`<w:bookmarkStart w:id="${gi}" w:name="bab${gi}"/><w:bookmarkEnd w:id="${gi}"/>`,{l:20,rule:'exact'}),
+        box(col,[c1,par(img(r1,1.6,.59),{jc:'right'})],900,[5670,2600]),par('',{l:180,rule:'exact'}),box(col,[c2],3100),par('',{l:180,rule:'exact'}),box(col,[c3],5200));
+    });
+    const s=sect(pasang(g.kel),'decimal',!sekat&&!gi?1:0);
+    if(gi<toc.length-1){body.push(akhiri(s));if(sekat&&g.last%2)body.push(kosong());}
+    else body.push(tipis(),s);
+  });
+  // w:start="0" tidak dipakai: bab lanjutan meneruskan nomor sebelumnya
+  const ns='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
+  const hd='<?xml version="1.0" encoding="UTF-8"?>', WM='application/vnd.openxmlformats-officedocument.wordprocessingml.', WN='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  zip.file('word/document.xml',`${hd}<w:document ${ns}><w:body>${body.join('')}</w:body></w:document>`);
+  zip.file('word/styles.xml',`${hd}<w:styles ${WN}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Segoe UI" w:hAnsi="Segoe UI" w:cs="Segoe UI"/><w:lang w:val="id-ID"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>`);
+  zip.file('word/settings.xml',`${hd}<w:settings ${WN}><w:evenAndOddHeaders/></w:settings>`);
+  rel('styles.xml','styles');rel('settings.xml','settings');
+  const PR='http://schemas.openxmlformats.org/package/2006/relationships';
+  zip.file('word/_rels/document.xml.rels',`${hd}<Relationships xmlns="${PR}">${rels.join('')}</Relationships>`);
+  zip.file('_rels/.rels',`${hd}<Relationships xmlns="${PR}"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+  const ov=(f,t)=>`<Override PartName="/word/${f}" ContentType="${WM}${t}+xml"/>`;
+  zip.file('[Content_Types].xml',`${hd}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>${ov('document.xml','document.main')}${ov('styles.xml','styles')}${ov('settings.xml','settings')}${ftypes.map(f=>ov(f,'footer')).join('')}</Types>`);
+}
+
+/* ---------- antarmuka ---------- */
+const KATA='Puji syukur kami panjatkan ke hadapan Ida Sang Hyang Widhi Wasa, Tuhan Yang Maha Esa, karena atas rahmat-Nya publikasi ini dapat diselesaikan.\nPublikasi ini menyajikan indikator sosial dan ekonomi Kabupaten Klungkung. Setiap indikator dimuat dalam satu halaman berisi definisi, cara membacanya, perkembangan beberapa periode terakhir, serta grafik.\nKami berharap publikasi ini menjadi rujukan bagi pemerintah daerah, akademisi, pelaku usaha, dan masyarakat dalam merencanakan serta mengevaluasi pembangunan.\nTerima kasih kepada semua pihak yang telah membantu. Kritik dan saran sangat kami harapkan untuk penyempurnaan edisi berikutnya.';
+const muatZip=()=>window.JSZip?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';s.onload=ok;s.onerror=()=>no(new Error('Pustaka JSZip gagal dimuat, periksa koneksi.'));document.head.appendChild(s);});
+async function buat(items,opt){await muatZip();const zip=new JSZip();susun(zip,items,opt);Object.keys(zip.files).forEach(k=>{if(zip.files[k].dir)delete zip.files[k];});return zip.generateAsync({type:'blob',compression:'DEFLATE'});}
+window.KZ={katalog,buat,KATA,narasi,seri};
+
+function buka(){
+  const list=katalog(); if(!list.length){alert('Data dari sheet belum selesai dimuat.');return;}
+  const groups=[...new Set(list.map(i=>i.kat+' – '+i.kel))];
+  const d=document.createElement('dialog');d.id='kzDlg';
+  d.innerHTML=`<h3>Cetak Khazanah (Word)</h3>
+  <div class="kz-row"><label>Jumlah periode <input id="kzN" type="number" min="2" max="12" value="5"></label><label class="kz-grow">Judul publikasi <input id="kzJ" value="${E(PUB_DEF)}"></label></div>
+  <div class="kz-row"><label class="kz-grow">Nama Kepala BPS <input id="kzK" placeholder="(Nama Kepala BPS)"></label><label>Tanggal <input id="kzT" value="${new Date().toLocaleDateString('id-ID',{month:'long',year:'numeric'})}"></label></div>
+  <div class="kz-row"><label class="kz-grow">Jenis grafik <select id="kzG"><option value="garis">Garis</option><option value="batang">Batang vertikal</option><option value="datar">Batang horizontal</option><option value="ganti">Bergantian</option></select></label>
+  <label class="kz-grow">Pembatas bab <select id="kzS"><option value="ornamen">Ornamen lembut (acak)</option><option value="polos">Polos, judul saja</option><option value="tanpa">Tanpa halaman pembatas</option></select></label></div>
+  <label>Gambar latar sendiri (opsional, bisa banyak, dipakai acak) <input id="kzF" type="file" accept="image/*" multiple></label>
+  <details><summary>Ubah kata pengantar</summary><textarea id="kzKP" rows="7">${E(KATA)}</textarea></details>
+  <div class="kz-row"><input id="kzCari" class="kz-grow" placeholder="Cari indikator…"><button type="button" data-all="1">Pilih semua</button><button type="button" data-all="0">Kosongkan</button></div>
+  <div class="kz-list">${groups.map(g=>`<div class="kz-g"><label class="kz-gh"><input type="checkbox" checked data-g> ${E(g)}</label>${list.map((it,i)=>it.kat+' – '+it.kel===g?`<label class="kz-i"><input type="checkbox" checked value="${i}"> ${E(it.name)}</label>`:'').join('')}</div>`).join('')}</div>
+  <div class="kz-row"><span id="kzInfo" class="kz-grow" role="status"></span><button type="button" id="kzTutup">Tutup</button><button type="button" id="kzGo" class="kz-main">Buat Word</button></div>`;
+  document.body.appendChild(d);d.showModal();
+  const $=s=>d.querySelector(s), semua=()=>[...d.querySelectorAll('.kz-i input')];
+  const hitung=()=>{const k=semua().filter(c=>c.checked).length;$('#kzInfo').textContent=k+' indikator dipilih';$('#kzGo').disabled=!k;
+    d.querySelectorAll('.kz-g').forEach(g=>{const c=[...g.querySelectorAll('.kz-i input')],x=c.filter(a=>a.checked).length,h=g.querySelector('[data-g]');h.checked=x===c.length;h.indeterminate=x>0&&x<c.length;});};
+  d.addEventListener('change',e=>{if(e.target.hasAttribute('data-g'))e.target.closest('.kz-g').querySelectorAll('.kz-i input').forEach(c=>{if(!c.parentElement.hidden)c.checked=e.target.checked;});hitung();});
+  d.querySelectorAll('[data-all]').forEach(b=>b.onclick=()=>{semua().forEach(c=>{if(!c.parentElement.hidden)c.checked=b.dataset.all==='1';});hitung();});
+  $('#kzCari').oninput=e=>{const q=e.target.value.toLowerCase();d.querySelectorAll('.kz-g').forEach(g=>{const gm=g.querySelector('.kz-gh').textContent.toLowerCase().includes(q);let ada=false;g.querySelectorAll('.kz-i').forEach(l=>{l.hidden=!(gm||l.textContent.toLowerCase().includes(q));if(!l.hidden)ada=true;});g.hidden=!ada;});};
+  $('#kzTutup').onclick=()=>d.close();d.onclose=()=>d.remove();
+  $('#kzGo').onclick=async()=>{
+    const btn=$('#kzGo');btn.disabled=true;$('#kzInfo').textContent='Menyusun dokumen…';
+    await new Promise(r=>setTimeout(r,50));
+    try{
+      const imgs=await Promise.all([...$('#kzF').files].map(f=>createImageBitmap(f)));
+      const blob=await buat(semua().filter(c=>c.checked).map(c=>list[c.value]),{n:Math.max(2,Math.min(12,+$('#kzN').value||5)),judul:$('#kzJ').value||PUB_DEF,kepala:$('#kzK').value||'(Nama Kepala BPS)',tanggal:$('#kzT').value,kata:$('#kzKP').value,grafik:$('#kzG').value,sekat:$('#kzS').value,imgs});
+      const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=($('#kzJ').value||PUB_DEF).replace(/[^\w]+/g,'_')+'.docx';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+      $('#kzInfo').textContent='Selesai, file sudah diunduh.';
+    }catch(err){$('#kzInfo').textContent='Gagal membuat dokumen: '+err.message;console.error(err);}
+    btn.disabled=false;
+  };
+  hitung();
+}
+const st=document.createElement('style');
+st.textContent=`#kzBtn{font:600 13px inherit;padding:8px 14px;border-radius:8px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer;white-space:nowrap}
+#kzDlg{width:min(720px,94vw);max-height:92vh;border:1px solid #859DAA;border-radius:10px;padding:18px;background:#fff;color:#1f2937;color-scheme:light;overflow:auto}
+#kzDlg::backdrop{background:rgba(15,23,42,.55)}#kzDlg h3{margin:0 0 12px;color:#1f2937!important}
+#kzDlg input:not([type=checkbox]),#kzDlg select,#kzDlg textarea{border:1px solid #cbd5e1;border-radius:6px;padding:7px;font:inherit;width:100%;box-sizing:border-box;background:#fff;color:#1f2937}
+#kzDlg button{border:1px solid #cbd5e1;border-radius:6px;padding:7px 12px;background:#fff;color:#1f2937;cursor:pointer}#kzDlg button.kz-main{background:#1F3A5F;border-color:#1F3A5F;color:#fff}#kzDlg button:disabled{opacity:.5}
+.kz-row{display:flex;gap:8px;align-items:end;margin:8px 0;flex-wrap:wrap}.kz-grow{flex:1;min-width:180px}
+.kz-list{max-height:38vh;overflow:auto;border:1px solid #cbd5e1;border-radius:6px;padding:8px}.kz-gh{display:block;font-weight:700;margin:6px 0}.kz-i{display:block;padding:2px 0 2px 22px;font-size:13px}.kz-i[hidden],.kz-g[hidden]{display:none}`;
+document.head.appendChild(st);
+const b=document.createElement('button');b.id='kzBtn';b.type='button';b.textContent='Cetak Khazanah';b.onclick=buka;
+(document.querySelector('.tabbar-stats')||document.body).prepend(b);
+})();
 </script>
 </body>
 </html>
